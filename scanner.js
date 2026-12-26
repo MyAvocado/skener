@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const video = $('video');
 const KEY = 'skener-test';
+const VERSION = 3; // raise together with ?v= in index.html, so phones load the new files
 
 let stream = null;
 let workerPromise = null;
@@ -168,7 +169,35 @@ async function openCamera() {
   scan(++session);
 }
 
+// Shows up to two dates seen so far, so the right one can be tapped without waiting.
+// A date keeps its button; it is replaced only by one that was read more often.
+const picks = [...$('picks').children];
+let slots = [];
+
+function clearPicks() {
+  slots = [];
+  picks.forEach((b) => { b.hidden = true; });
+}
+
+function offer(hit, count, canvas) {
+  let i = slots.findIndex((s) => s.hit.iso === hit.iso);
+  if (i < 0 && slots.length < picks.length) i = slots.length;
+  if (i < 0) {
+    const weakest = slots[0].count <= slots[1].count ? 0 : 1;
+    if (count <= slots[weakest].count) return;
+    i = weakest;
+  }
+  slots[i] = { hit, count, canvas };
+  picks[i].textContent = Dates.show(hit.iso, hit.monthOnly);
+  picks[i].hidden = false;
+}
+
+picks.forEach((b, i) => {
+  b.onclick = () => accept(slots[i].hit, (performance.now() - current.started) / 1000, slots[i].canvas);
+});
+
 async function scan(id) {
+  clearPicks();
   $('status').textContent = 'Nalagam bralnik ...';
   let worker;
   try {
@@ -201,7 +230,8 @@ async function scan(id) {
     const hit = Dates.findDate(text);
     if (hit) {
       const v = vote.add(hit);
-      $('status').textContent = `${Dates.show(hit.iso, hit.monthOnly)} (${Math.min(v.count, v.needed)}/${v.needed})`;
+      offer(hit, v.count, canvas);
+      $('status').textContent = 'Tapni datum, če je pravilen';
       if (v.accepted) {
         accept(hit, (performance.now() - started) / 1000, canvas);
         return;
@@ -273,7 +303,7 @@ $('skip').onclick = () => {
 $('right').onclick = () => record('right');
 $('wrong').onclick = () => record(current.iso ? 'wrong' : 'unread');
 $('copy').onclick = async () => {
-  const text = [$('score').textContent, ...log.map((e, i) => `${e.product || `Izdelek ${i + 1}`}: ${line(e)}`)].join('\n');
+  const text = [`${$('score').textContent} (različica ${VERSION})`, ...log.map((e, i) => `${e.product || `Izdelek ${i + 1}`}: ${line(e)}`)].join('\n');
   try {
     await navigator.clipboard.writeText(text);
     $('copy').textContent = 'Kopirano';
@@ -298,4 +328,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 drawLog();
+$('version').textContent = `Različica ${VERSION}`;
 if (window.Tesseract) getWorker().catch(() => {}); // load early so the first scan is faster
