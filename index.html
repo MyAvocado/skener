@@ -21,7 +21,7 @@
   button.main { background:var(--green); border-color:var(--green); color:#fff; width:100%; }
   button.bad { color:var(--red); }
   button:focus-visible, input:focus-visible { outline:3px solid var(--green); outline-offset:2px; }
-  .row { display:flex; gap:10px; margin-top:10px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
   .row > * { flex:1; }
   #camera { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:12px; overflow:hidden; }
   video { width:100%; height:100%; object-fit:cover; display:block; }
@@ -35,7 +35,7 @@
   ul { list-style:none; margin:0; padding:0; }
   li { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
   li span:first-child { overflow-wrap:anywhere; }
-  li span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  li span:last-child { text-align:right;font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -43,7 +43,6 @@
   <h1>Skener datumov</h1>
 
   <section id="start">
-    <p>Datum na embalaži poravnaj v okvir. Slika ostane na telefonu.</p>
     <button class="main" id="open">Odpri kamero</button>
   </section>
 
@@ -53,6 +52,7 @@
     <div id="camera"><video id="video" playsinline muted autoplay></video><div id="frame"></div></div>
     <p id="status" role="status"></p>
     <div class="row">
+      <button id="zoom" hidden></button>
       <button id="torch" hidden>Lučka</button>
       <button id="skip">Ne prebere</button>
       <button id="stop">Zapri</button>

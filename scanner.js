@@ -21,8 +21,30 @@ function getWorker() {
   return workerPromise;
 }
 
+// Safari has no canvas blur filter, so blurring is done by shrinking and enlarging.
+function shrink(source, width) {
+  let c = source;
+  while (c.width > width) {
+    const s = document.createElement('canvas');
+    s.width = Math.max(width, Math.round(c.width / 2));
+    s.height = Math.max(2, Math.round(source.height * s.width / source.width));
+    s.getContext('2d').drawImage(c, 0, 0, s.width, s.height);
+    c = s;
+  }
+  return c;
+}
+
 // Cuts out exactly what the white frame shows; the video is cropped by object-fit: cover.
-function grabFrame(soft) {
+// local evens out shine and shadows; thick widens strokes by that many pixels, which joins the
+// dots of dot-matrix dates; soft smooths the result.
+const MODES = [
+  { local: true },
+  { local: true, thick: 3, soft: true },
+  { soft: true },
+  { local: true, thick: 2, soft: true },
+];
+
+function grabFrame({ local, thick, soft }) {
   const box = video.getBoundingClientRect();
   const f = $('frame').getBoundingClientRect();
   const scale = Math.max(box.width / video.videoWidth, box.height / video.videoHeight);
@@ -37,16 +59,26 @@ function grabFrame(soft) {
   c.width = 900;
   c.height = Math.round(900 * sh / sw);
   const g = c.getContext('2d', { willReadFrequently: true });
-  if (soft) g.filter = 'blur(3px)'; // joins the dots of dot-matrix dates
+  g.imageSmoothingQuality = 'high';
   g.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  g.filter = 'none';
+  let light = null;
+  if (local) {
+    const b = document.createElement('canvas');
+    b.width = c.width;
+    b.height = c.height;
+    const bg = b.getContext('2d', { willReadFrequently: true });
+    bg.drawImage(shrink(c, 14), 0, 0, c.width, c.height);
+    light = bg.getImageData(0, 0, c.width, c.height).data;
+  }
 
   // Greyscale, stretch contrast, and turn light-on-dark text into dark-on-light.
   const img = g.getImageData(0, 0, c.width, c.height);
   const p = img.data;
   const hist = new Uint32Array(256);
   for (let i = 0; i < p.length; i += 4) {
-    p[i] = (p[i] * 77 + p[i + 1] * 150 + p[i + 2] * 29) >> 8;
+    let v = (p[i] * 77 + p[i + 1] * 150 + p[i + 2] * 29) >> 8;
+    if (light) v += 128 - ((light[i] * 77 + light[i + 1] * 150 + light[i + 2] * 29) >> 8);
+    p[i] = Math.max(0, Math.min(255, v));
     hist[p[i]]++;
   }
   const total = p.length / 4;
@@ -60,6 +92,16 @@ function grabFrame(soft) {
     p[i] = p[i + 1] = p[i + 2] = v;
   }
   g.putImageData(img, 0, 0);
+  if (thick) {
+    const copy = document.createElement('canvas');
+    copy.width = c.width;
+    copy.height = c.height;
+    copy.getContext('2d').drawImage(c, 0, 0);
+    g.globalCompositeOperation = 'darken';
+    for (const [x, y] of [[thick, 0], [-thick, 0], [0, thick], [0, -thick]]) g.drawImage(copy, x, y);
+    g.globalCompositeOperation = 'source-over';
+  }
+  if (soft) g.drawImage(shrink(c, 225), 0, 0, c.width, c.height);
   return c;
 }
 
@@ -110,9 +152,19 @@ async function openCamera() {
   $('torch').hidden = !caps.torch;
   let on = false;
   $('torch').onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); };
+  // Phones cannot focus very close, so zoom lets the package stay further away.
+  let zoom = Math.min(2, caps.zoom?.max || 1);
+  const setZoom = () => {
+    track.applyConstraints({ advanced: [{ zoom }] }).catch(() => {});
+    $('zoom').textContent = `Povečava ${zoom}×`;
+  };
+  $('zoom').hidden = zoom < 2;
+  if (zoom === 2) setZoom();
+  $('zoom').onclick = () => { zoom = zoom === 2 ? 1 : 2; setZoom(); };
   if (caps.focusMode?.includes('continuous')) {
     track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   }
+  current = null;
   scan(++session);
 }
 
@@ -132,42 +184,53 @@ async function scan(id) {
 
   const vote = Dates.createVote();
   const started = performance.now();
-  current = { started };
+  current = { started, reads: 0 };
   $('status').textContent = 'Poravnaj datum v okvir';
   for (let n = 0; id === session; n++) {
     if (!video.videoWidth) { await new Promise((r) => setTimeout(r, 100)); continue; }
-    const canvas = grabFrame(n % 2 === 1);
+    const readStart = performance.now();
+    const canvas = grabFrame(MODES[n % MODES.length]);
     let text = '';
     try {
       text = (await worker.recognize(canvas)).data.text;
     } catch { /* one bad frame is skipped */ }
     if (id !== session) return;
+    current.reads++;
+    current.canvas = canvas;
+    current.text = text.trim();
     const hit = Dates.findDate(text);
     if (hit) {
       const v = vote.add(hit);
-      $('status').textContent = `${Dates.show(hit.iso)} (${Math.min(v.count, v.needed)}/${v.needed})`;
+      $('status').textContent = `${Dates.show(hit.iso, hit.monthOnly)} (${Math.min(v.count, v.needed)}/${v.needed})`;
       if (v.accepted) {
         accept(hit, (performance.now() - started) / 1000, canvas);
         return;
       }
     }
-    await new Promise((r) => setTimeout(r, 200)); // so the matching reads come from different pictures
+    await new Promise((r) => setTimeout(r, Math.max(20, 200 - (performance.now() - readStart)))); // so the matching reads come from different pictures
   }
 }
 
 function accept(hit, seconds, canvas) {
   stopCamera();
   navigator.vibrate?.(80);
-  current = { iso: hit.iso, seconds: +seconds.toFixed(1) };
-  $('date').textContent = Dates.show(hit.iso);
-  $('detail').textContent = `Prebrano v ${current.seconds} s.` + (hit.monthOnly ? ' Na embalaži sta le mesec in leto, zato velja zadnji dan meseca.' : '');
+  current = { ...hit, seconds: +seconds.toFixed(1), reads: current.reads };
+  $('date').textContent = Dates.show(hit.iso, hit.monthOnly);
+  $('detail').textContent = `Prebrano v ${current.seconds} s.` + (hit.monthOnly ? ` Velja do konca meseca (${Dates.show(hit.iso)}).` : '');
   $('crop').src = canvas.toDataURL('image/jpeg', 0.8);
+  showResult();
+}
+
+function showResult() {
+  const read = !!current.iso;
+  $('right').hidden = !read;
+  $('wrong').textContent = read ? 'Napačno' : 'Shrani';
   $('product').value = '';
   $('result').hidden = false;
 }
 
 function record(outcome) {
-  log.push({ product: $('product').value.trim(), iso: current.iso || null, seconds: current.seconds ?? null, outcome });
+  log.push({ product: $('product').value.trim(), iso: current.iso || null, monthOnly: !!current.monthOnly, seconds: current.seconds ?? null, reads: current.reads ?? null, outcome });
   saveLog();
   $('result').hidden = true;
   $('start').hidden = false;
@@ -179,7 +242,7 @@ function saveLog() {
 }
 
 const LABEL = { right: 'pravilno', wrong: 'napačno', unread: 'ni prebral' };
-const line = (e) => `${e.iso ? Dates.show(e.iso) + ', ' : ''}${LABEL[e.outcome]}${e.seconds === null ? '' : `, ${e.seconds} s`}`;
+const line = (e) => `${e.iso ? Dates.show(e.iso, e.monthOnly) + ', ' : ''}${LABEL[e.outcome]}${e.seconds === null ? '' : `, ${e.seconds} s`}${e.reads ? `, ${e.reads} branj` : ''}`;
 
 function drawLog() {
   $('log').hidden = !log.length;
@@ -198,14 +261,17 @@ function drawLog() {
 $('open').onclick = openCamera;
 $('stop').onclick = () => { stopCamera(); $('start').hidden = false; };
 $('skip').onclick = () => {
-  const seconds = current?.started ? +((performance.now() - current.started) / 1000).toFixed(1) : null;
+  const last = current;
   stopCamera();
-  current = { seconds };
-  $('product').value = '';
-  record('unread');
+  if (!last?.canvas) { $('start').hidden = false; return; } // the reader had not started yet
+  current = { seconds: +((performance.now() - last.started) / 1000).toFixed(1), reads: last.reads };
+  $('date').textContent = 'Ni prebrano';
+  $('detail').textContent = last.text ? `Skener je videl: ${last.text}` : 'Skener ni videl številk.';
+  $('crop').src = last.canvas.toDataURL('image/jpeg', 0.8);
+  showResult();
 };
 $('right').onclick = () => record('right');
-$('wrong').onclick = () => record('wrong');
+$('wrong').onclick = () => record(current.iso ? 'wrong' : 'unread');
 $('copy').onclick = async () => {
   const text = [$('score').textContent, ...log.map((e, i) => `${e.product || `Izdelek ${i + 1}`}: ${line(e)}`)].join('\n');
   try {

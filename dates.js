@@ -31,6 +31,8 @@
         rest = rest.replace(new RegExp(source, 'g'), (...a) => (fn(a) ? ' # ' : a[0]));
       };
       take(`${START}(?<!\\d{4}[.\\-/])(\\d{1,2})${S}(\\d{1,2})${S}(20\\d\\d)(?!\\d)`, (a) => add(a[3], a[2], a[1]));
+      // Faint dots between the numbers are often lost: 3009.2027 or 30092027.
+      take(`(?<!\\d)(?<!\\d{4}[.\\-/])(\\d\\d)${S}?(\\d\\d)${S}?(20\\d\\d)(?!\\d)`, (a) => add(a[3], a[2], a[1]));
       take(`${START}(20\\d\\d)${S}(\\d\\d)${S}(\\d\\d)(?!\\d)`, (a) => add(a[1], a[2], a[3]));
       take(`${START}(\\d\\d)${S}(\\d\\d)${S}(\\d\\d)(?!\\d)`, (a) => add(a[3], a[2], a[1]));
       take(`${NO_DAY}(\\d\\d)\\s?[.\\-/]\\s?(20\\d\\d)(?!\\d)`, (a) => add(a[2], a[1], null));
@@ -54,7 +56,8 @@
     };
   }
 
-  const show = (iso) => iso.split('-').reverse().join('.');
+  // monthOnly shows 11.2027, as printed on the package.
+  const show = (iso, monthOnly) => iso.split('-').reverse().slice(monthOnly ? 1 : 0).join('.');
 
   const api = { findDate, createVote, show };
   if (typeof module !== 'undefined') module.exports = api;
