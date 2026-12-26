@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skener datumov</title>
+<style>
+  :root { --bg:#f6f7f3; --card:#fff; --ink:#1f2a22; --soft:#5d6b61; --line:#d9dfd6; --green:#2f6b45; --red:#a83a2c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141a16; --card:#1e2621; --ink:#eaf0eb; --soft:#a3b0a7; --line:#344039; --green:#3f8a5b; --red:#c65a4a; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui, sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:16px 16px 40px; }
+  h1 { font-size:22px; margin:0 0 12px; }
+  h2 { font-size:17px; margin:28px 0 8px; }
+  p { margin:8px 0; }
+  .soft { color:var(--soft); font-size:15px; }
+  button { font:inherit; font-weight:600; min-height:48px; padding:0 16px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  button.main { background:var(--green); border-color:var(--green); color:#fff; width:100%; }
+  button.bad { color:var(--red); }
+  button:focus-visible, input:focus-visible { outline:3px solid var(--green); outline-offset:2px; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row > * { flex:1; }
+  #camera { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:12px; overflow:hidden; }
+  video { width:100%; height:100%; object-fit:cover; display:block; }
+  #frame { position:absolute; left:8%; right:8%; top:38%; height:24%; border:3px solid #fff; border-radius:8px; box-shadow:0 0 0 999px rgba(0,0,0,.45); }
+  #status { min-height:26px; margin:10px 0; }
+  #result { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  #date { font-size:36px; font-weight:700; font-variant-numeric:tabular-nums; }
+  #crop { width:100%; border-radius:8px; display:block; margin:8px 0; }
+  input { font:inherit; width:100%; min-height:48px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  #error { color:var(--red); }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
+  li span:first-child { overflow-wrap:anywhere; }
+  li span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Skener datumov</h1>
+
+  <section id="start">
+    <p>Datum na embalaži poravnaj v okvir. Slika ostane na telefonu.</p>
+    <button class="main" id="open">Odpri kamero</button>
+  </section>
+
+  <p id="error" role="alert" hidden></p>
+
+  <section id="scan" hidden>
+    <div id="camera"><video id="video" playsinline muted autoplay></video><div id="frame"></div></div>
+    <p id="status" role="status"></p>
+    <div class="row">
+      <button id="torch" hidden>Lučka</button>
+      <button id="skip">Ne prebere</button>
+      <button id="stop">Zapri</button>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <div id="date"></div>
+    <p class="soft" id="detail"></p>
+    <img id="crop" alt="Prebrani del slike">
+    <label for="product">Izdelek</label>
+    <input id="product" autocomplete="off" placeholder="npr. jogurt">
+    <div class="row">
+      <button class="bad" id="wrong">Napačno</button>
+      <button class="main" id="right">Pravilno</button>
+    </div>
+  </section>
+
+  <section id="log" hidden>
+    <h2 id="score"></h2>
+    <ul id="list"></ul>
+    <div class="row">
+      <button id="copy">Kopiraj rezultate</button>
+      <button class="bad" id="clear">Izbriši</button>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<script src="dates.js"></script>
+<script src="scanner.js"></script>
+</body>
+</html>
